@@ -1,0 +1,1097 @@
+#include <windows.h>
+#include <GL/glut.h>
+#include <cmath>
+
+// ---------------- Global variables ----------------
+int frame = 0;            // koyta frame cholse
+int isPaused = 0;         // 0 = chalche, 1 = pause
+int nightMode = 0;        // 0 = normal water, 1 = deep night water
+
+float bigFishX = -250;    // boro machher x position
+float bigFishYOffset = 0; // keyboard diye upor-niche korar jonno
+float smallFishX = 450;   // choto machher x position
+
+int smallAlive = 1;       // 1 = choto mach ase, 0 = khaoa hoye gese
+int mouthOpen = 0;        // 1 = boro machher mukh khola
+int eatTimer = 0;         // khaoar pore mukh kotokkhon khola thakbe
+
+// Khaoar shomoy bubble burst effect er jonno
+int burstTimer = 0;
+float burstX = 0, burstY = 0;
+
+float PI = 3.14159265f;
+
+// ---------------- Helper: circle ----------------
+void drawCircle(float cx, float cy, float r) {
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(cx, cy);
+    for (int i = 0; i <= 360; i += 10) {
+        float a = i * PI / 180.0f;
+        glVertex2f(cx + r * cos(a), cy + r * sin(a));
+    }
+    glEnd();
+}
+
+// ---------------- Helper: ellipse ----------------
+void drawEllipse(float cx, float cy, float rx, float ry) {
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(cx, cy);
+    for (int i = 0; i <= 360; i += 10) {
+        float a = i * PI / 180.0f;
+        glVertex2f(cx + rx * cos(a), cy + ry * sin(a));
+    }
+    glEnd();
+}
+
+
+// =====================================================================
+//      PART 1: ENVIRONMENT, WAVES, RUINS, SHIP, SUBMARINE & PROPS
+// =====================================================================
+
+void drawBackground() {
+    glBegin(GL_QUADS);
+    if (nightMode == 1) {
+        glColor3ub(0, 28, 70);    // rat-er gaŕho nil
+        glVertex2f(0, 800);
+        glVertex2f(1000, 800);
+        glColor3ub(0, 4, 20);
+        glVertex2f(1000, 0);
+        glVertex2f(0, 0);
+    } else {
+        glColor3ub(0, 107, 184);  // din-er halka nil
+        glVertex2f(0, 800);
+        glVertex2f(1000, 800);
+        glColor3ub(0, 10, 46);
+        glVertex2f(1000, 0);
+        glVertex2f(0, 0);
+    }
+    glEnd();
+}
+
+void drawSurfaceWaves() {
+    if (nightMode == 1) glColor4ub(120, 180, 255, 60);
+    else glColor4ub(180, 235, 255, 90);
+
+    glBegin(GL_QUAD_STRIP);
+    for (int x = 0; x <= 1000; x += 25) {
+        float y = 782 + sin(frame * 0.06f + x * 0.03f) * 8;
+        glVertex2f(x, 800);
+        glVertex2f(x, y);
+    }
+    glEnd();
+}
+
+void drawLightRays() {
+    float sway = sin(frame * 0.02f) * 30;
+    if (nightMode == 1) {
+        glColor4ub(180, 220, 255, 12);
+    } else {
+        glColor4ub(255, 255, 255, 25);
+    }
+
+    glBegin(GL_TRIANGLES);
+    glVertex2f(150 + sway, 800);
+    glVertex2f(50 + sway, 160);
+    glVertex2f(250 + sway, 160);
+
+    glVertex2f(450 - sway, 800);
+    glVertex2f(350 - sway, 160);
+    glVertex2f(560 - sway, 160);
+
+    glVertex2f(750 + sway, 800);
+    glVertex2f(650 + sway, 160);
+    glVertex2f(860 + sway, 160);
+    glEnd();
+}
+
+void drawSeaFloor() {
+    glBegin(GL_QUADS);
+    if (nightMode == 1) {
+        glColor3ub(100, 82, 54);
+        glVertex2f(0, 160);
+        glVertex2f(1000, 160);
+        glColor3ub(60, 48, 30);
+    } else {
+        glColor3ub(184, 148, 92);
+        glVertex2f(0, 160);
+        glVertex2f(1000, 160);
+        glColor3ub(122, 97, 61);
+    }
+    glVertex2f(1000, 0);
+    glVertex2f(0, 0);
+    glEnd();
+}
+
+// [NOTUN] Dubonto shohorer vanga stombho (Sunken Pillar / Ruin)
+void drawSunkenPillar(float x, float y, float h) {
+    glColor3ub(145, 140, 130);
+    // main khuti
+    glBegin(GL_POLYGON);
+    glVertex2f(x - 16, y);
+    glVertex2f(x + 16, y);
+    glVertex2f(x + 14, y + h);
+    glVertex2f(x - 14, y + h - 10); // upor-e vanga slope
+    glEnd();
+
+    // base
+    glColor3ub(120, 115, 105);
+    glBegin(GL_QUADS);
+    glVertex2f(x - 24, y);
+    glVertex2f(x + 24, y);
+    glVertex2f(x + 20, y + 14);
+    glVertex2f(x - 20, y + 14);
+    glEnd();
+
+    // line texture
+    glColor3ub(105, 100, 92);
+    glBegin(GL_LINES);
+    glVertex2f(x - 6, y + 14); glVertex2f(x - 6, y + h - 6);
+    glVertex2f(x + 6, y + 14); glVertex2f(x + 6, y + h - 2);
+    glEnd();
+}
+
+// [NOTUN] Chomchome deep-sea crystals
+void drawCrystals(float x, float y) {
+    float glow = 14 + sin(frame * 0.08f) * 5;
+    glColor4ub(100, 220, 255, 45);
+    drawCircle(x, y + 20, glow + 14);
+
+    // boro crystal
+    glColor3ub(80, 200, 255);
+    glBegin(GL_POLYGON);
+    glVertex2f(x - 8, y);
+    glVertex2f(x + 8, y);
+    glVertex2f(x + 6, y + 36);
+    glVertex2f(x, y + 50);
+    glVertex2f(x - 6, y + 34);
+    glEnd();
+
+    // chhoto side crystal
+    glColor3ub(160, 120, 255);
+    glBegin(GL_POLYGON);
+    glVertex2f(x + 8, y);
+    glVertex2f(x + 20, y);
+    glVertex2f(x + 24, y + 22);
+    glVertex2f(x + 15, y + 30);
+    glEnd();
+}
+
+void drawShip() {
+    glPushMatrix();
+    glTranslatef(120, 130, 0);
+    glRotatef(12, 0, 0, 1);
+
+    // hull
+    glColor3ub(90, 55, 25);
+    glBegin(GL_POLYGON);
+    glVertex2f(-15, 70);
+    glVertex2f(255, 70);
+    glVertex2f(215, 0);
+    glVertex2f(30, 0);
+    glEnd();
+
+    // lower dark hull
+    glColor3ub(65, 38, 15);
+    glBegin(GL_QUADS);
+    glVertex2f(30, 0);
+    glVertex2f(215, 0);
+    glVertex2f(225, 15);
+    glVertex2f(22, 15);
+    glEnd();
+
+    // deck rail
+    glColor3ub(130, 85, 40);
+    glBegin(GL_QUADS);
+    glVertex2f(-15, 70);
+    glVertex2f(255, 70);
+    glVertex2f(255, 80);
+    glVertex2f(-15, 80);
+    glEnd();
+
+    // mast
+    glColor3ub(110, 70, 30);
+    glBegin(GL_QUADS);
+    glVertex2f(112, 80);
+    glVertex2f(124, 80);
+    glVertex2f(124, 250);
+    glVertex2f(112, 250);
+    glEnd();
+
+    // chera pal
+    glColor3ub(205, 195, 165);
+    glBegin(GL_POLYGON);
+    glVertex2f(124, 235);
+    glVertex2f(124, 120);
+    glVertex2f(205, 135);
+    glVertex2f(185, 175);
+    glVertex2f(200, 205);
+    glEnd();
+
+    // portholes
+    for (int i = 0; i < 3; i++) {
+        float px = 70 + i * 50;
+        glColor3ub(50, 30, 10);
+        drawCircle(px, 38, 11);
+        if (nightMode == 1) glColor3ub(255, 240, 120);
+        else glColor3ub(235, 210, 110);
+        drawCircle(px, 38, 7);
+    }
+
+    glPopMatrix();
+}
+
+void drawAnchor(float x, float y) {
+    glPushMatrix();
+    glTranslatef(x, y, 0);
+    glRotatef(-20, 0, 0, 1);
+
+    glColor3ub(70, 75, 85);
+    glLineWidth(5);
+
+    glBegin(GL_LINES);
+    glVertex2f(0, 0);
+    glVertex2f(0, 65);
+    glVertex2f(-18, 48);
+    glVertex2f(18, 48);
+    glEnd();
+
+    glBegin(GL_LINE_LOOP);
+    for (int i = 0; i < 360; i += 20) {
+        float a = i * PI / 180.0f;
+        glVertex2f(8 * cos(a), 72 + 8 * sin(a));
+    }
+    glEnd();
+
+    glBegin(GL_LINE_STRIP);
+    for (int i = 200; i <= 340; i += 10) {
+        float a = i * PI / 180.0f;
+        glVertex2f(26 * cos(a), 18 + 20 * sin(a));
+    }
+    glEnd();
+
+    glLineWidth(1);
+    glPopMatrix();
+}
+
+void drawSubmarine() {
+    float sx = 1150 - fmod(frame * 1.1f, 1350.0f);
+    float sy = 710 + sin(frame * 0.03f) * 8;
+
+    glPushMatrix();
+    glTranslatef(sx, sy, 0);
+
+    // headlight beam
+    glColor4ub(255, 255, 180, nightMode ? 80 : 40);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(-52, 0);
+    glVertex2f(-190, 45);
+    glVertex2f(-190, -45);
+    glEnd();
+
+    // periscope
+    glColor3ub(180, 140, 30);
+    glLineWidth(4);
+    glBegin(GL_LINE_STRIP);
+    glVertex2f(-10, 38);
+    glVertex2f(-10, 56);
+    glVertex2f(-22, 56);
+    glEnd();
+    glLineWidth(1);
+
+    // tower
+    glColor3ub(230, 180, 40);
+    glBegin(GL_QUADS);
+    glVertex2f(-24, 20);
+    glVertex2f(12, 20);
+    glVertex2f(6, 40);
+    glVertex2f(-18, 40);
+    glEnd();
+
+    // propeller
+    glColor3ub(90, 90, 100);
+    float pH = 12 + sin(frame * 0.6f) * 6;
+    glBegin(GL_TRIANGLES);
+    glVertex2f(52, 0);
+    glVertex2f(68, pH);
+    glVertex2f(68, -pH);
+    glEnd();
+
+    // main body
+    glColor3ub(245, 195, 45);
+    drawEllipse(0, 0, 55, 24);
+
+    // windows
+    for (int i = -1; i <= 1; i++) {
+        glColor3ub(60, 45, 20);
+        drawCircle(i * 22, 2, 8);
+        glColor3ub(160, 230, 255);
+        drawCircle(i * 22, 2, 5);
+    }
+
+    glPopMatrix();
+}
+
+void drawRocks() {
+    glColor3ub(90, 90, 100);
+    for (float x = 40; x < 1000; x += 280) {
+        glBegin(GL_POLYGON);
+        glVertex2f(x, 30);
+        glVertex2f(x + 90, 30);
+        glVertex2f(x + 70, 85);
+        glVertex2f(x + 35, 105);
+        glVertex2f(x + 10, 70);
+        glEnd();
+    }
+}
+
+void drawChest() {
+    // Gold glow behind chest
+    float glow = 35 + sin(frame * 0.08f) * 10;
+    glColor4ub(255, 220, 60, 45);
+    drawCircle(775, 155, glow + 25);
+
+    glColor3ub(102, 51, 0);
+    glBegin(GL_QUADS);
+    glVertex2f(700, 60);
+    glVertex2f(850, 60);
+    glVertex2f(850, 125);
+    glVertex2f(700, 125);
+    glEnd();
+
+    glColor3ub(130, 70, 10);
+    glBegin(GL_POLYGON);
+    glVertex2f(700, 125);
+    glVertex2f(850, 125);
+    glVertex2f(835, 165);
+    glVertex2f(715, 165);
+    glEnd();
+
+    glColor3ub(255, 204, 0);
+    glBegin(GL_QUADS);
+    glVertex2f(765, 60);
+    glVertex2f(785, 60);
+    glVertex2f(785, 165);
+    glVertex2f(765, 165);
+    glEnd();
+
+    drawCircle(775, 100, 9);
+
+    glColor3ub(255, 220, 60);
+    drawCircle(730, 172, 6);
+    drawCircle(745, 178, 5);
+    drawCircle(820, 172, 6);
+
+    // Chest sparkles
+    for (int i = 0; i < 6; i++) {
+        float sx = 720 + i * 22 + sin(frame * 0.05f + i) * 10;
+        float sy = 175 + fmod(frame * 0.8f + i * 25, 90.0f);
+        float sr = 2 + sin(frame * 0.15f + i) * 1.2f;
+        glColor4ub(255, 240, 100, 200);
+        drawCircle(sx, sy, sr);
+    }
+}
+
+void drawShell() {
+    glColor3ub(255, 160, 170);
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(560, 50);
+    for (int i = 180; i <= 360; i += 10) {
+        float a = i * PI / 180.0f;
+        glVertex2f(560 + 40 * cos(a), 50 + 20 * sin(a));
+    }
+    glEnd();
+
+    // Pearl
+    glColor4ub(255, 255, 240, 220);
+    drawCircle(560, 52, 11);
+    glColor3ub(255, 255, 255);
+    drawCircle(556, 56, 3);
+
+    glColor3ub(255, 190, 195);
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(560, 50);
+    for (int i = 0; i <= 180; i += 10) {
+        float a = i * PI / 180.0f;
+        glVertex2f(560 + 40 * cos(a), 50 + 30 * sin(a));
+    }
+    glEnd();
+}
+
+void drawBubbles() {
+    for (int i = 0; i < 18; i++) {
+        float bx = 60 + (i * 67) % 880 + 8 * sin(frame * 0.05f + i);
+        float by = (float)(((int)(frame * 1.5f) + i * 53) % 800);
+        float r = 5 + (i % 4) * 2;
+
+        glColor4ub(215, 240, 255, 140);
+        drawCircle(bx, by, r);
+
+        glColor3ub(255, 255, 255);
+        drawCircle(bx - r * 0.3f, by + r * 0.3f, r * 0.25f);
+    }
+}
+
+// ---> MASTER FUNCTION 1 <---
+void part1_Environment() {
+    drawBackground();
+    drawSurfaceWaves();
+    drawLightRays();
+    drawSubmarine();
+    drawSeaFloor();
+    drawSunkenPillar(620, 140, 120);
+    drawShip();
+    drawAnchor(360, 95);
+    drawRocks();
+    drawCrystals(145, 55);
+    drawCrystals(885, 50);
+    drawChest();
+    drawShell();
+    drawBubbles();
+}
+
+
+// =====================================================================
+//  PART 2: CORALS, ANEMONE, SEAHORSE, SHARK, STINGRAY, OCTOPUS, TURTLE
+// =====================================================================
+
+void drawCoral(float x, float y, float h, int r, int g, int b) {
+    glColor3ub(r, g, b);
+    glLineWidth(8);
+
+    glBegin(GL_LINES);
+    glVertex2f(x, y);
+    glVertex2f(x, y + h);
+    glVertex2f(x, y + h * 0.4f);
+    glVertex2f(x - h * 0.3f, y + h * 0.7f);
+    glVertex2f(x, y + h * 0.55f);
+    glVertex2f(x + h * 0.3f, y + h * 0.85f);
+    glEnd();
+
+    glLineWidth(1);
+
+    drawCircle(x, y + h, 9);
+    drawCircle(x - h * 0.3f, y + h * 0.7f, 8);
+    drawCircle(x + h * 0.3f, y + h * 0.85f, 8);
+}
+
+// [NOTUN] Sea Anemone (Nora pobal)
+void drawAnemone(float cx, float cy) {
+    glColor3ub(255, 110, 150);
+    glLineWidth(4);
+    for (int i = -3; i <= 3; i++) {
+        float sway = sin(frame * 0.08f + i * 0.7f) * 8;
+        glBegin(GL_LINES);
+        glVertex2f(cx + i * 4, cy);
+        glVertex2f(cx + i * 9 + sway, cy + 28 + (3 - abs(i)) * 4);
+        glEnd();
+        drawCircle(cx + i * 9 + sway, cy + 28 + (3 - abs(i)) * 4, 3);
+    }
+    glLineWidth(1);
+
+    glColor3ub(200, 60, 100);
+    drawEllipse(cx, cy, 18, 8);
+}
+
+// [NOTUN] Seahorse (Samudrik Ghora)
+void drawSeahorse(float cx, float cy) {
+    float fy = cy + sin(frame * 0.05f) * 12;
+    glPushMatrix();
+    glTranslatef(cx, fy, 0);
+
+    // pet / body
+    glColor3ub(255, 190, 50);
+    drawEllipse(0, 0, 9, 18);
+
+    // matha
+    drawCircle(4, 20, 8);
+    // mukh (snout)
+    glBegin(GL_QUADS);
+    glVertex2f(8, 22);
+    glVertex2f(20, 20);
+    glVertex2f(20, 17);
+    glVertex2f(8, 17);
+    glEnd();
+
+    // lej (curled tail)
+    glLineWidth(4);
+    glBegin(GL_LINE_STRIP);
+    glVertex2f(-2, -16);
+    glVertex2f(-8, -28);
+    glVertex2f(-2, -34);
+    glVertex2f(5, -30);
+    glEnd();
+    glLineWidth(1);
+
+    // pakhna (tiny fin)
+    glColor4ub(255, 230, 120, 190);
+    float fw = sin(frame * 0.4f) * 3;
+    glBegin(GL_TRIANGLES);
+    glVertex2f(-8, 2);
+    glVertex2f(-18, 8 + fw);
+    glVertex2f(-18, -4 + fw);
+    glEnd();
+
+    // chokh
+    glColor3ub(0, 0, 0);
+    drawCircle(7, 22, 1.8f);
+
+    glPopMatrix();
+}
+
+void drawStarfish(float cx, float cy, float s) {
+    glColor3ub(255, 120, 60);
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(cx, cy);
+    for (int i = 0; i <= 10; i++) {
+        float a = (90 + i * 36) * PI / 180.0f;
+        float rad = (i % 2 == 1) ? s * 0.45f : s;
+        glVertex2f(cx + rad * cos(a), cy + rad * sin(a));
+    }
+    glEnd();
+
+    glColor3ub(255, 190, 120);
+    drawCircle(cx, cy, s * 0.15f);
+}
+
+void drawJellyfish(float cx, float cy, float size) {
+    glColor4ub(255, 170, 220, 180);
+    glLineWidth(2);
+    for (int t = 0; t < 5; t++) {
+        float tx = cx + (t - 2) * size * 0.4f;
+        glBegin(GL_LINE_STRIP);
+        for (int i = 0; i < 9; i++) {
+            float ty = cy - i * size * 0.25f;
+            float sway = sin(frame * 0.08f + i * 0.6f + t) * 4;
+            glVertex2f(tx + sway, ty);
+        }
+        glEnd();
+    }
+    glLineWidth(1);
+
+    glColor4ub(255, 120, 200, 170);
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(cx, cy);
+    for (int i = 0; i <= 180; i += 10) {
+        float a = i * PI / 180.0f;
+        glVertex2f(cx + size * cos(a), cy + size * 0.8f * sin(a));
+    }
+    glEnd();
+
+    glColor4ub(255, 255, 255, 120);
+    drawCircle(cx - size * 0.3f, cy + size * 0.4f, size * 0.12f);
+}
+
+void drawOctopus(float cx, float cy) {
+    float floatY = cy + sin(frame * 0.04f) * 14;
+    glPushMatrix();
+    glTranslatef(cx, floatY, 0);
+
+    glColor3ub(150, 70, 180);
+    glLineWidth(6);
+    for (int t = -2; t <= 3; t++) {
+        float startX = (t - 0.5f) * 8;
+        glBegin(GL_LINE_STRIP);
+        for (int i = 0; i < 8; i++) {
+            float tx = startX + t * i * 2 + sin(frame * 0.08f + i * 0.5f + t) * 5;
+            float ty = -10 - i * 8;
+            glVertex2f(tx, ty);
+        }
+        glEnd();
+    }
+    glLineWidth(1);
+
+    glColor3ub(170, 85, 200);
+    drawEllipse(0, 10, 26, 28);
+
+    glColor3ub(255, 255, 255);
+    drawCircle(-9, 6, 5);
+    drawCircle(9, 6, 5);
+    glColor3ub(0, 0, 0);
+    drawCircle(-9, 6, 2.5f);
+    drawCircle(9, 6, 2.5f);
+
+    glPopMatrix();
+}
+
+void drawStingray() {
+    float rx = fmod(frame * 1.3f, 1300.0f) - 150;
+    float ry = 310 + sin(frame * 0.025f) * 18;
+    float wing = sin(frame * 0.1f) * 8;
+
+    glPushMatrix();
+    glTranslatef(rx, ry, 0);
+
+    glColor4ub(65, 80, 100, 190);
+    glLineWidth(3);
+    glBegin(GL_LINES);
+    glVertex2f(-35, 0);
+    glVertex2f(-85, sin(frame * 0.1f) * 6);
+    glEnd();
+    glLineWidth(1);
+
+    glColor4ub(75, 95, 115, 200);
+    glBegin(GL_POLYGON);
+    glVertex2f(42, 0);
+    glVertex2f(-5, 28 + wing);
+    glVertex2f(-38, 0);
+    glVertex2f(-5, -24 - wing);
+    glEnd();
+
+    glColor3ub(20, 20, 20);
+    drawCircle(24, 6, 2.5f);
+
+    glPopMatrix();
+}
+
+void drawShark() {
+    float sx = 1200 - fmod(frame * 1.4f, 1500.0f);
+    float sy = 260 + sin(frame * 0.02f) * 15;
+    float wag = sin(frame * 0.18f) * 10;
+
+    glPushMatrix();
+    glTranslatef(sx, sy, 0);
+
+    glColor4ub(70, 95, 120, 160);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(65, 0);
+    glVertex2f(110, 35 + wag);
+    glVertex2f(105, -28 + wag);
+    glEnd();
+
+    glBegin(GL_TRIANGLES);
+    glVertex2f(-10, 18);
+    glVertex2f(18, 52);
+    glVertex2f(28, 18);
+    glEnd();
+
+    glColor4ub(85, 110, 135, 170);
+    drawEllipse(0, 0, 72, 22);
+
+    glColor3ub(10, 10, 10);
+    drawCircle(-48, 5, 3);
+
+    glPopMatrix();
+}
+
+void drawTurtle() {
+    float tx = fmod(frame * 0.9f, 1200.0f) - 100;
+    float ty = 520 + sin(frame * 0.03f) * 20;
+    float flap = sin(frame * 0.12f) * 12;
+
+    glPushMatrix();
+    glTranslatef(tx, ty, 0);
+
+    glColor3ub(60, 130, 75);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(5, -5);
+    glVertex2f(22, -32 + flap);
+    glVertex2f(-8, -12);
+    glEnd();
+
+    glBegin(GL_TRIANGLES);
+    glVertex2f(-25, -5);
+    glVertex2f(-38, -22 - flap * 0.5f);
+    glVertex2f(-18, -10);
+    glEnd();
+
+    glColor3ub(75, 150, 85);
+    drawEllipse(34, 4, 13, 9);
+    glColor3ub(0, 0, 0);
+    drawCircle(40, 7, 2);
+
+    glColor3ub(40, 100, 50);
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(0, 0);
+    for (int i = 0; i <= 180; i += 10) {
+        float a = i * PI / 180.0f;
+        glVertex2f(30 * cos(a), 20 * sin(a));
+    }
+    glEnd();
+
+    glColor3ub(90, 160, 80);
+    drawEllipse(0, 8, 12, 6);
+
+    glPopMatrix();
+}
+
+void drawCrab() {
+    float cx = 630 + sin(frame * 0.025f) * 60;
+    float cy = 35;
+
+    glPushMatrix();
+    glTranslatef(cx, cy, 0);
+
+    glColor3ub(220, 60, 40);
+    glLineWidth(3);
+    for (int i = -1; i <= 1; i++) {
+        glBegin(GL_LINES);
+        glVertex2f(-14, i * 3);
+        glVertex2f(-28, i * 6 - 10);
+        glVertex2f(14, i * 3);
+        glVertex2f(28, i * 6 - 10);
+        glEnd();
+    }
+    float clawMove = sin(frame * 0.1f) * 4;
+    glBegin(GL_LINES);
+    glVertex2f(-12, 8);
+    glVertex2f(-24, 24 + clawMove);
+    glVertex2f(12, 8);
+    glVertex2f(24, 24 - clawMove);
+    glEnd();
+    glLineWidth(1);
+
+    drawCircle(-25, 27 + clawMove, 6);
+    drawCircle(25, 27 - clawMove, 6);
+
+    glColor3ub(235, 70, 45);
+    drawEllipse(0, 0, 18, 11);
+
+    glColor3ub(255, 255, 255);
+    drawCircle(-6, 13, 3);
+    drawCircle(6, 13, 3);
+    glColor3ub(0, 0, 0);
+    drawCircle(-6, 13, 1.5f);
+    drawCircle(6, 13, 1.5f);
+
+    glPopMatrix();
+}
+
+void drawTinySchool() {
+    for (int i = 0; i < 8; i++) {
+        float tx = 1100 - ((frame * 2 + i * 70) % 1300);
+        float ty = 620 + (i % 3) * 35 + (i / 3) * 20 + sin(frame * 0.05f + i) * 10;
+
+        glColor3ub(80, 190, 230);
+        glBegin(GL_TRIANGLES);
+        glVertex2f(tx + 10, ty);
+        glVertex2f(tx + 26, ty + 8);
+        glVertex2f(tx + 26, ty - 8);
+        glEnd();
+
+        glColor3ub(120, 220, 255);
+        drawEllipse(tx, ty, 15, 8);
+
+        glColor3ub(0, 0, 0);
+        drawCircle(tx - 8, ty + 2, 2);
+    }
+}
+
+void drawSeaweed() {
+    glColor3ub(0, 135, 45);
+    glLineWidth(4);
+
+    for (float x = 60; x < 1000; x += 110) {
+        glBegin(GL_LINE_STRIP);
+        for (int i = 0; i < 20; i++) {
+            float y = 5 + i * 9;
+            float sway = 10 * sin(frame * 0.05f + i * 0.35f + x * 0.05f);
+            glVertex2f(x + sway, y);
+        }
+        glEnd();
+    }
+    glLineWidth(1);
+}
+
+// ---> MASTER FUNCTION 2 <---
+void part2_SeaCreatures() {
+    drawCoral(430, 150, 140, 255, 90, 120);
+    drawCoral(480, 150, 100, 255, 140, 60);
+    drawCoral(540, 150, 120, 220, 70, 160);
+    drawCoral(900, 150, 130, 255, 90, 120);
+    drawCoral(950, 150, 90, 255, 150, 70);
+
+    drawAnemone(455, 142);
+    drawAnemone(920, 142);
+    drawSeahorse(410, 320);
+
+    drawStarfish(330, 45, 28);
+    drawStarfish(950, 40, 22);
+    drawSeaweed();
+    drawCrab();
+    drawOctopus(870, 430);
+    drawStingray();
+    drawShark();
+
+    drawJellyfish(250 + sin(frame * 0.01f) * 40, 680 + sin(frame * 0.03f) * 30, 38);
+    drawJellyfish(700 + sin(frame * 0.012f + 2) * 50, 600 + sin(frame * 0.025f + 1) * 35, 30);
+
+    drawTurtle();
+    drawTinySchool();
+}
+
+
+// =====================================================================
+//         PART 3: MAIN FISH & BUBBLE BURST ON EAT
+// =====================================================================
+
+void drawFish(float x, float y, float size, int r, int g, int b, int mouth) {
+    glPushMatrix();
+    glTranslatef(x, y, 0);
+    glScalef(size, size, 1);
+
+    float wag = sin(frame * 0.25f) * 18;
+
+    // tail
+    glColor3ub(r * 0.8f, g * 0.8f, b * 0.8f);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(-65, 0);
+    glVertex2f(-120, 40 + wag);
+    glVertex2f(-105, 0);
+
+    glVertex2f(-65, 0);
+    glVertex2f(-105, 0);
+    glVertex2f(-120, -40 + wag);
+    glEnd();
+
+    // upore fin
+    glBegin(GL_TRIANGLES);
+    glVertex2f(-30, 30);
+    glVertex2f(0, 65);
+    glVertex2f(35, 35);
+    glEnd();
+
+    // niche fin
+    glBegin(GL_TRIANGLES);
+    glVertex2f(-25, -30);
+    glVertex2f(10, -58);
+    glVertex2f(35, -32);
+    glEnd();
+
+    // main body
+    glColor3ub(r, g, b);
+    drawEllipse(0, 0, 80, 42);
+
+    // pet
+    glColor3ub(255, 235, 200);
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(0, -20);
+    for (int i = 200; i <= 340; i += 10) {
+        float a = i * PI / 180.0f;
+        glVertex2f(78 * cos(a) * 0.9f, 40 * sin(a) * 0.95f);
+    }
+    glEnd();
+
+    // side fin
+    glColor3ub(r * 0.7f, g * 0.7f, b * 0.7f);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(-5, 2);
+    glVertex2f(30, -35);
+    glVertex2f(40, 8);
+    glEnd();
+
+    // gill
+    glColor3ub(r * 0.5f, g * 0.5f, b * 0.5f);
+    glBegin(GL_LINE_STRIP);
+    glVertex2f(22, 22);
+    glVertex2f(32, 8);
+    glVertex2f(32, -10);
+    glVertex2f(22, -24);
+    glEnd();
+
+    // scales
+    glColor3ub(r * 0.65f, g * 0.65f, b * 0.65f);
+    for (float sx = -45; sx <= -5; sx += 18) {
+        glBegin(GL_LINE_STRIP);
+        glVertex2f(sx, 14);
+        glVertex2f(sx + 10, 0);
+        glVertex2f(sx, -14);
+        glEnd();
+    }
+
+    // chokh
+    glColor3ub(255, 255, 255);
+    drawCircle(52, 16, 11);
+    glColor3ub(5, 5, 8);
+    drawCircle(56, 16, 5);
+
+    // mukh
+    if (mouth == 1) {
+        glColor3ub(60, 5, 5);
+        glBegin(GL_TRIANGLES);
+        glVertex2f(82, 26);
+        glVertex2f(82, -26);
+        glVertex2f(42, 0);
+        glEnd();
+
+        glColor3ub(255, 255, 255);
+        glBegin(GL_TRIANGLES);
+        glVertex2f(80, 24);
+        glVertex2f(70, 24);
+        glVertex2f(75, 12);
+
+        glVertex2f(80, -24);
+        glVertex2f(70, -24);
+        glVertex2f(75, -12);
+        glEnd();
+    } else {
+        glColor3ub(50, 8, 8);
+        glLineWidth(2);
+        glBegin(GL_LINES);
+        glVertex2f(82, 0);
+        glVertex2f(58, -4);
+        glEnd();
+        glLineWidth(1);
+    }
+
+    glPopMatrix();
+}
+
+void drawBubbleBurst() {
+    if (burstTimer > 0) {
+        float spread = (40 - burstTimer) * 2.5f;
+        for (int i = 0; i < 8; i++) {
+            float a = i * (PI / 4.0f);
+            float bx = burstX + cos(a) * spread;
+            float by = burstY + sin(a) * spread;
+            glColor4ub(220, 245, 255, burstTimer * 5);
+            drawCircle(bx, by, 6);
+        }
+    }
+}
+
+// ---> MASTER FUNCTION 3 <---
+void part3_MainFish() {
+    float bigY = 400 + bigFishYOffset + sin(frame * 0.04f) * 15;
+    float smallY = 400 + sin(frame * 0.07f + 1) * 22;
+
+    if (smallAlive == 1) {
+        drawFish(smallFishX, smallY, 0.7f, 255, 148, 20, 0);
+    }
+
+    drawFish(bigFishX, bigY, 1.5f, 217, 30, 20, mouthOpen);
+    drawBubbleBurst();
+}
+
+
+// =====================================================================
+//               DISPLAY, UPDATE, CONTROLS & MAIN
+// =====================================================================
+
+void display() {
+    glClear(GL_COLOR_BUFFER_BIT);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    // Je part-ta run korte chao na, tar samne just // diye comment kore dao:
+    part1_Environment();   // Part 1: Pani, dheu, alo, submarine, vanga stombho, jahaj, anchor, crystal, chest, bubbles
+  part2_SeaCreatures();  // Part 2: Coral, anemone, seahorse, starfish, seaweed, crab, octopus, stingray, shark, jellyfish, turtle
+    part3_MainFish();      // Part 3: Boro mach, choto mach & bubble burst
+
+    glutSwapBuffers();
+}
+
+void update(int value) {
+    if (isPaused == 0) {
+        frame++;
+
+        bigFishX += 3.0f;
+
+        float bigY = 400 + bigFishYOffset + sin(frame * 0.04f) * 15;
+        float smallY = 400 + sin(frame * 0.07f + 1) * 22;
+
+        if (smallAlive == 1) {
+            smallFishX += 1.2f;
+
+            if (bigFishX + 120 >= smallFishX - 150) {
+                mouthOpen = 1;
+            }
+            if (bigFishX + 120 >= smallFishX - 30 && fabs(bigY - smallY) < 90) {
+                smallAlive = 0;
+                eatTimer = 40;
+                burstTimer = 40;
+                burstX = smallFishX;
+                burstY = smallY;
+            }
+        }
+
+        if (eatTimer > 0) {
+            eatTimer--;
+            if (eatTimer == 0) {
+                mouthOpen = 0;
+            }
+        }
+
+        if (burstTimer > 0) {
+            burstTimer--;
+        }
+
+        if (bigFishX > 1250) {
+            bigFishX = -250;
+            smallFishX = 450;
+            smallAlive = 1;
+            mouthOpen = 0;
+            eatTimer = 0;
+        }
+    }
+
+    glutPostRedisplay();
+    glutTimerFunc(16, update, 0);
+}
+
+void keyboard(unsigned char key, int x, int y) {
+    if (key == ' ') {
+        isPaused = !isPaused;
+    } else if (key == 'd' || key == 'D') {
+        nightMode = 1;
+    } else if (key == 'l' || key == 'L') {
+        nightMode = 0;
+    } else if (key == 'r' || key == 'R') {
+        bigFishX = -250;
+        bigFishYOffset = 0;
+        smallFishX = 450;
+        smallAlive = 1;
+        mouthOpen = 0;
+        eatTimer = 0;
+        burstTimer = 0;
+        isPaused = 0;
+    }
+    glutPostRedisplay();
+}
+
+void specialKeys(int key, int x, int y) {
+    if (key == GLUT_KEY_UP && bigFishYOffset < 220) {
+        bigFishYOffset += 20;
+    } else if (key == GLUT_KEY_DOWN && bigFishYOffset > -180) {
+        bigFishYOffset -= 20;
+    }
+    glutPostRedisplay();
+}
+
+void reshape(int w, int h) {
+    glViewport(0, 0, w, h);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluOrtho2D(0, 1000, 0, 800);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+}
+
+void init() {
+    glClearColor(0.0f, 0.3f, 0.5f, 1.0f);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluOrtho2D(0, 1000, 0, 800);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+}
+
+int main(int argc, char** argv) {
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB);
+    glutInitWindowSize(1000, 800);
+    glutCreateWindow("Underwater City - Big Fish Eats Small Fish");
+
+    init();
+
+    glutDisplayFunc(display);
+    glutReshapeFunc(reshape);
+    glutKeyboardFunc(keyboard);
+    glutSpecialFunc(specialKeys);
+    glutTimerFunc(16, update, 0);
+
+    glutMainLoop();
+    return 0;
+}
